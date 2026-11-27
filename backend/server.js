@@ -308,12 +308,32 @@ app.post("/fournisseurs", (req, res) => {
 
   db.query(sql, valeurs, (erreur, resultat) => {
     if (erreur) {
-      console.log("Erreur ajout fournisseur :", erreur);
+  if (erreur.code === "ER_DUP_ENTRY") {
+    const message = erreur.sqlMessage || "";
 
-      return res.status(500).json({
-        message: "Erreur lors de l'ajout du fournisseur",
+    if (message.includes("unique_fournisseurs_rc")) {
+      return res.status(409).json({
+        message: "Ce numéro RC est déjà utilisé par un autre fournisseur.",
       });
     }
+
+    if (message.includes("unique_fournisseurs_nif")) {
+      return res.status(409).json({
+        message: "Ce numéro NIF est déjà utilisé par un autre fournisseur.",
+      });
+    }
+
+    return res.status(409).json({
+      message: "Ce fournisseur existe déjà.",
+    });
+  }
+
+  console.log("Erreur ajout fournisseur :", erreur);
+
+  return res.status(500).json({
+    message: "Erreur lors de l'ajout du fournisseur",
+  });
+}
 
     res.status(201).json({
       message: "Fournisseur ajouté avec succès",
@@ -411,12 +431,32 @@ app.put("/fournisseurs/:id", (req, res) => {
 
   db.query(sql, [...valeurs, id], (erreur, resultat) => {
     if (erreur) {
-      console.log("Erreur modification fournisseur :", erreur);
+  if (erreur.code === "ER_DUP_ENTRY") {
+    const message = erreur.sqlMessage || "";
 
-      return res.status(500).json({
-        message: "Erreur lors de la modification du fournisseur",
+    if (message.includes("unique_fournisseurs_rc")) {
+      return res.status(409).json({
+        message: "Ce numéro RC est déjà utilisé par un autre fournisseur.",
       });
     }
+
+    if (message.includes("unique_fournisseurs_nif")) {
+      return res.status(409).json({
+        message: "Ce numéro NIF est déjà utilisé par un autre fournisseur.",
+      });
+    }
+
+    return res.status(409).json({
+      message: "Ces informations existent déjà chez un autre fournisseur.",
+    });
+  }
+
+  console.log("Erreur modification fournisseur :", erreur);
+
+  return res.status(500).json({
+    message: "Erreur lors de la modification du fournisseur",
+  });
+}
 
     if (resultat.affectedRows === 0) {
       return res.status(404).json({

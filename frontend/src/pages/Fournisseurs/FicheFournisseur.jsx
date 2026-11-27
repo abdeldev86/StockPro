@@ -1,9 +1,9 @@
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import FormulaireFournisseur from "./FormulaireFournisseur";
 
-const CLE_FOURNISSEURS = "stockpro-fournisseurs";
+const API = "http://localhost:5000";
 
 const fournisseurVide = {
   type: "entreprise",
@@ -35,76 +35,128 @@ const fournisseurVide = {
   notes: "",
 };
 
-function lireFournisseurs() {
-  try {
-    const donnees = JSON.parse(
-      localStorage.getItem(CLE_FOURNISSEURS) || "[]"
-    );
-
-    return Array.isArray(donnees) ? donnees : [];
-  } catch (erreur) {
-    console.error("Erreur de lecture des fournisseurs :", erreur);
-    return [];
-  }
-}
-
 function FicheFournisseur() {
   const { id } = useParams();
   const navigate = useNavigate();
 
-  const [fournisseurs, setFournisseurs] = useState(lireFournisseurs);
-
-  const fournisseurTrouve = fournisseurs.find(
-    (fournisseur) => String(fournisseur.id) === id
-  );
-
+  const [fournisseur, setFournisseur] = useState(null);
+  const [chargement, setChargement] = useState(true);
+  const [erreur, setErreur] = useState("");
   const [modeModification, setModeModification] = useState(false);
+  const [enregistrement, setEnregistrement] = useState(false);
 
-  function enregistrerModification(donnees) {
-    const fournisseurModifie = {
-      ...fournisseurTrouve,
-      ...donnees,
-    };
+  // Récupérer le fournisseur depuis le backend
+  useEffect(() => {
+    async function chargerFournisseur() {
+      try {
+        setChargement(true);
+        setErreur("");
 
-    const nouvelleListe = fournisseurs.map((fournisseur) =>
-      String(fournisseur.id) === id
-        ? fournisseurModifie
-        : fournisseur
-    );
+        const response = await fetch(`${API}/fournisseurs/${id}`);
 
+        const resultat = await response.json();
+
+        if (!response.ok) {
+          throw new Error(
+            resultat.message || "Fournisseur introuvable."
+          );
+        }
+
+        setFournisseur(resultat);
+      } catch (erreur) {
+        console.error("Erreur de chargement :", erreur);
+        setErreur(erreur.message);
+      } finally {
+        setChargement(false);
+      }
+    }
+
+    chargerFournisseur();
+  }, [id]);
+
+  // Modifier le fournisseur
+  async function enregistrerModification(donnees) {
     try {
-      localStorage.setItem(
-        CLE_FOURNISSEURS,
-        JSON.stringify(nouvelleListe)
-      );
+      setEnregistrement(true);
 
-      setFournisseurs(nouvelleListe);
+      const fournisseurModifie = {
+        ...fournisseur,
+        ...donnees,
+      };
+
+      const response = await fetch(`${API}/fournisseurs/${id}`, {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(fournisseurModifie),
+      });
+
+      const resultat = await response.json();
+
+      if (!response.ok) {
+        throw new Error(
+          resultat.message || "Impossible de modifier le fournisseur."
+        );
+      }
+
+      setFournisseur(fournisseurModifie);
       setModeModification(false);
+
+      alert("Fournisseur modifié avec succès.");
     } catch (erreur) {
       console.error("Erreur de modification :", erreur);
-      alert("Impossible de modifier le fournisseur.");
+      alert(erreur.message);
+    } finally {
+      setEnregistrement(false);
     }
   }
 
-  function changerStatut() {
-    const nouveauStatut = fournisseurTrouve.actif === false;
+  // Activer ou désactiver le fournisseur
+  async function changerStatut() {
+    const actif = Number(fournisseur.actif) === 1;
+    const nouveauStatut = !actif;
 
-    const listeModifiee = fournisseurs.map((fournisseur) =>
-      String(fournisseur.id) === id
-        ? { ...fournisseur, actif: nouveauStatut }
-        : fournisseur
-    );
-
-    try {
-      localStorage.setItem(
-        CLE_FOURNISSEURS,
-        JSON.stringify(listeModifiee)
+    // Demander confirmation uniquement avant la désactivation
+    if (actif) {
+      const confirmation = window.confirm(
+        "Voulez-vous vraiment désactiver ce fournisseur ?"
       );
 
-      setFournisseurs(listeModifiee);
+      if (!confirmation) {
+        return;
+      }
+    }
+
+    try {
+      const response = await fetch(
+        `${API}/fournisseurs/${id}/statut`,
+        {
+          method: "PATCH",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            actif: nouveauStatut,
+          }),
+        }
+      );
+
+      const resultat = await response.json();
+
+      if (!response.ok) {
+        throw new Error(
+          resultat.message || "Impossible de modifier le statut."
+        );
+      }
+
+      setFournisseur((ancienFournisseur) => ({
+        ...ancienFournisseur,
+        actif: nouveauStatut ? 1 : 0,
+      }));
     } catch (erreur) {
       console.error("Erreur de changement de statut :", erreur);
-      alert("Impossible de modifier le statut.");
+      alert(erreur.message);
     }
   }
 
@@ -161,13 +213,23 @@ function FicheFournisseur() {
     );
   }
 
-  if (!fournisseurTrouve) {
+  // Pendant le chargement
+  if (chargement) {
+    return (
+      <div className="page">
+        <p>Chargement du fournisseur...</p>
+      </div>
+    );
+  }
+
+  // En cas d'erreur ou de fournisseur introuvable
+  if (erreur || !fournisseur) {
     return (
       <div className="page">
         <h1>Fournisseur introuvable</h1>
 
         <p>
-          Ce fournisseur n'existe pas ou a été supprimé.
+          {erreur || "Ce fournisseur n'existe pas."}
         </p>
 
         <button onClick={() => navigate("/fournisseurs")}>
@@ -177,12 +239,12 @@ function FicheFournisseur() {
     );
   }
 
-  const fournisseur = {
+  const fournisseurComplet = {
     ...fournisseurVide,
-    ...fournisseurTrouve,
+    ...fournisseur,
   };
 
-  const estActif = fournisseur.actif !== false;
+  const estActif = Number(fournisseur.actif) === 1;
 
   return (
     <div className="page">
@@ -191,11 +253,15 @@ function FicheFournisseur() {
           <h1>Modifier le fournisseur</h1>
 
           <FormulaireFournisseur
-            fournisseurInitial={fournisseur}
+            fournisseurInitial={fournisseurComplet}
             onEnregistrer={enregistrerModification}
             onAnnuler={() => setModeModification(false)}
             titre="Modifier les informations"
-            texteBouton="Enregistrer les modifications"
+            texteBouton={
+              enregistrement
+                ? "Enregistrement..."
+                : "Enregistrer les modifications"
+            }
           />
         </>
       ) : (
@@ -212,7 +278,7 @@ function FicheFournisseur() {
             }}
           >
             <div>
-              <h1>{fournisseur.nom}</h1>
+              <h1>{fournisseurComplet.nom}</h1>
 
               <span
                 style={{
@@ -228,7 +294,13 @@ function FicheFournisseur() {
               </span>
             </div>
 
-            <div style={{ display: "flex", gap: "10px", flexWrap: "wrap" }}>
+            <div
+              style={{
+                display: "flex",
+                gap: "10px",
+                flexWrap: "wrap",
+              }}
+            >
               <button onClick={() => navigate("/fournisseurs")}>
                 Retour
               </button>
@@ -251,57 +323,57 @@ function FicheFournisseur() {
 
           {/* IDENTITÉ */}
           {section("1. Identité du fournisseur", [
-            ligne("Type", fournisseur.type),
-            ligne("Nom", fournisseur.nom),
-            ligne("Raison sociale", fournisseur.raison_sociale),
-            ligne("Nom commercial", fournisseur.nom_commercial),
-            ligne("Forme juridique", fournisseur.forme_juridique),
+            ligne("Type", fournisseurComplet.type),
+            ligne("Nom", fournisseurComplet.nom),
+            ligne("Raison sociale", fournisseurComplet.raison_sociale),
+            ligne("Nom commercial", fournisseurComplet.nom_commercial),
+            ligne("Forme juridique", fournisseurComplet.forme_juridique),
           ])}
 
           {/* ADMINISTRATIF */}
           {section("2. Informations administratives", [
-            ligne("Registre de commerce (RC)", fournisseur.rc),
-            ligne("NIF", fournisseur.nif),
-            ligne("NIS", fournisseur.nis),
-            ligne("Article fiscal", fournisseur.article_fiscal),
+            ligne("Registre de commerce (RC)", fournisseurComplet.rc),
+            ligne("NIF", fournisseurComplet.nif),
+            ligne("NIS", fournisseurComplet.nis),
+            ligne("Article fiscal", fournisseurComplet.article_fiscal),
           ])}
 
           {/* COORDONNÉES */}
           {section("3. Coordonnées", [
-            ligne("Téléphone principal", fournisseur.telephone),
-            ligne("Téléphone secondaire", fournisseur.telephone_secondaire),
-            ligne("E-mail", fournisseur.email),
-            ligne("Site web", fournisseur.site_web),
-            ligne("Adresse", fournisseur.adresse),
-            ligne("Ville", fournisseur.ville),
-            ligne("Wilaya", fournisseur.wilaya),
-            ligne("Code postal", fournisseur.code_postal),
-            ligne("Pays", fournisseur.pays),
+            ligne("Téléphone principal", fournisseurComplet.telephone),
+            ligne("Téléphone secondaire", fournisseurComplet.telephone_secondaire),
+            ligne("E-mail", fournisseurComplet.email),
+            ligne("Site web", fournisseurComplet.site_web),
+            ligne("Adresse", fournisseurComplet.adresse),
+            ligne("Ville", fournisseurComplet.ville),
+            ligne("Wilaya", fournisseurComplet.wilaya),
+            ligne("Code postal", fournisseurComplet.code_postal),
+            ligne("Pays", fournisseurComplet.pays),
           ])}
 
           {/* CONTACT */}
           {section("4. Personne à contacter", [
-            ligne("Nom du contact", fournisseur.contact_nom),
-            ligne("Fonction", fournisseur.contact_fonction),
-            ligne("Téléphone", fournisseur.contact_telephone),
-            ligne("E-mail", fournisseur.contact_email),
+            ligne("Nom du contact", fournisseurComplet.contact_nom),
+            ligne("Fonction", fournisseurComplet.contact_fonction),
+            ligne("Téléphone", fournisseurComplet.contact_telephone),
+            ligne("E-mail", fournisseurComplet.contact_email),
           ])}
 
           {/* PAIEMENT */}
           {section("5. Conditions de paiement", [
-            ligne("Mode de paiement préféré", fournisseur.mode_paiement),
-            ligne("Délai habituel", fournisseur.delai_paiement),
-            ligne("Banque", fournisseur.banque),
-            ligne("RIB", fournisseur.rib),
+            ligne("Mode de paiement préféré", fournisseurComplet.mode_paiement),
+            ligne("Délai habituel", fournisseurComplet.delai_paiement),
+            ligne("Banque", fournisseurComplet.banque),
+            ligne("RIB", fournisseurComplet.rib),
           ])}
 
           {/* NOTES */}
           {section("6. Notes complémentaires", [
-            ligne("Observations", fournisseur.notes),
+            ligne("Observations", fournisseurComplet.notes),
             ligne(
               "Date de création",
-              fournisseur.date_creation
-                ? new Date(fournisseur.date_creation).toLocaleDateString("fr-FR")
+              fournisseurComplet.date_creation
+                ? new Date(fournisseurComplet.date_creation).toLocaleDateString("fr-FR")
                 : "Non renseignée"
             ),
           ])}
