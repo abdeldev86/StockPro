@@ -528,8 +528,41 @@ app.put("/fournisseurs/:id", (req, res) => {
 }
 
 if (resultat.affectedRows === 0) {
-  return res.status(404).json({
-    message: "Fournisseur introuvable",
+  const sqlVerification = `
+    SELECT id
+    FROM fournisseurs
+    WHERE id = ?
+  `;
+
+  return db.query(sqlVerification, [id], (erreurVerification, fournisseurs) => {
+    if (erreurVerification) {
+      console.log("Erreur vérification fournisseur :", erreurVerification);
+
+      return res.status(500).json({
+        message: "Erreur lors de la vérification du fournisseur",
+      });
+    }
+
+    if (fournisseurs.length === 0) {
+      return res.status(404).json({
+        message: "Fournisseur introuvable",
+      });
+    }
+
+    enregistrerHistoriqueFournisseur(
+      id,
+      "MODIFICATION",
+      "Informations du fournisseur modifiées",
+      (erreurHistorique) => {
+        if (erreurHistorique) {
+          console.log("Erreur historique fournisseur :", erreurHistorique);
+        }
+
+        res.json({
+          message: "Fournisseur modifié avec succès",
+        });
+      }
+    );
   });
 }
 
