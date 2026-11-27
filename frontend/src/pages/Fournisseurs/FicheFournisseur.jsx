@@ -1,5 +1,5 @@
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import FormulaireFournisseur from "./FormulaireFournisseur";
 
@@ -45,6 +45,11 @@ function FicheFournisseur() {
   const [modeModification, setModeModification] = useState(false);
   const [enregistrement, setEnregistrement] = useState(false);
 
+  // États de l'historique des modifications
+  const [historique, setHistorique] = useState([]);
+  const [chargementHistorique, setChargementHistorique] = useState(true);
+  const [erreurHistorique, setErreurHistorique] = useState("");
+
   // Récupérer le fournisseur depuis le backend
   useEffect(() => {
     async function chargerFournisseur() {
@@ -53,7 +58,6 @@ function FicheFournisseur() {
         setErreur("");
 
         const response = await fetch(`${API}/fournisseurs/${id}`);
-
         const resultat = await response.json();
 
         if (!response.ok) {
@@ -73,6 +77,37 @@ function FicheFournisseur() {
 
     chargerFournisseur();
   }, [id]);
+
+  // Récupérer l'historique des modifications
+  const chargerHistorique = useCallback(async () => {
+    try {
+      setChargementHistorique(true);
+      setErreurHistorique("");
+
+      const response = await fetch(
+        `${API}/fournisseurs/${id}/historique`
+      );
+
+      const resultat = await response.json();
+
+      if (!response.ok) {
+        throw new Error(
+          resultat.message || "Impossible de récupérer l'historique."
+        );
+      }
+
+      setHistorique(Array.isArray(resultat) ? resultat : []);
+    } catch (erreur) {
+      console.error("Erreur de chargement de l'historique :", erreur);
+      setErreurHistorique(erreur.message);
+    } finally {
+      setChargementHistorique(false);
+    }
+  }, [id]);
+
+  useEffect(() => {
+    chargerHistorique();
+  }, [chargerHistorique]);
 
   // Modifier le fournisseur
   async function enregistrerModification(donnees) {
@@ -102,6 +137,9 @@ function FicheFournisseur() {
 
       setFournisseur(fournisseurModifie);
       setModeModification(false);
+
+      // Actualiser l'historique après la modification
+      await chargerHistorique();
 
       alert("Fournisseur modifié avec succès.");
     } catch (erreur) {
@@ -154,10 +192,80 @@ function FicheFournisseur() {
         ...ancienFournisseur,
         actif: nouveauStatut ? 1 : 0,
       }));
+
+      // Actualiser l'historique après le changement de statut
+      await chargerHistorique();
     } catch (erreur) {
       console.error("Erreur de changement de statut :", erreur);
       alert(erreur.message);
     }
+  }
+
+  // Traduire les actions de la base de données
+  function afficherAction(action) {
+    const actions = {
+      CREATION: "Création",
+      MODIFICATION: "Modification",
+      DESACTIVATION: "Désactivation",
+      REACTIVATION: "Réactivation",
+    };
+
+    return actions[action] || action;
+  }
+
+  // Définir une couleur selon le type d'action
+  function couleurAction(action) {
+    const couleurs = {
+      CREATION: {
+        fond: "#e0f2e9",
+        texte: "#16743a",
+      },
+      MODIFICATION: {
+        fond: "#e5efff",
+        texte: "#2459a6",
+      },
+      DESACTIVATION: {
+        fond: "#fde8e8",
+        texte: "#b83232",
+      },
+      REACTIVATION: {
+        fond: "#e0f2e9",
+        texte: "#16743a",
+      },
+    };
+
+    return couleurs[action] || {
+      fond: "#eee",
+      texte: "#555",
+    };
+  }
+
+  // Formater la date provenant de MySQL
+  function afficherDate(date) {
+    if (!date) {
+      return "Date inconnue";
+    }
+
+    // MySQL renvoie souvent : YYYY-MM-DD HH:mm:ss
+    // On remplace l'espace par T pour faciliter la lecture par JavaScript.
+    const dateNormalisee =
+      typeof date === "string"
+        ? date.replace(" ", "T")
+        : date;
+
+    const dateFormatee = new Date(dateNormalisee);
+
+    if (Number.isNaN(dateFormatee.getTime())) {
+      return date;
+    }
+
+    return dateFormatee.toLocaleString("fr-FR", {
+      day: "2-digit",
+      month: "2-digit",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
   }
 
   function afficherValeur(valeur) {
@@ -321,7 +429,7 @@ function FicheFournisseur() {
             </div>
           </div>
 
-          {/* IDENTITÉ */}
+          {/* 1. IDENTITÉ */}
           {section("1. Identité du fournisseur", [
             ligne("Type", fournisseurComplet.type),
             ligne("Nom", fournisseurComplet.nom),
@@ -330,7 +438,7 @@ function FicheFournisseur() {
             ligne("Forme juridique", fournisseurComplet.forme_juridique),
           ])}
 
-          {/* ADMINISTRATIF */}
+          {/* 2. ADMINISTRATIF */}
           {section("2. Informations administratives", [
             ligne("Registre de commerce (RC)", fournisseurComplet.rc),
             ligne("NIF", fournisseurComplet.nif),
@@ -338,7 +446,7 @@ function FicheFournisseur() {
             ligne("Article fiscal", fournisseurComplet.article_fiscal),
           ])}
 
-          {/* COORDONNÉES */}
+          {/* 3. COORDONNÉES */}
           {section("3. Coordonnées", [
             ligne("Téléphone principal", fournisseurComplet.telephone),
             ligne("Téléphone secondaire", fournisseurComplet.telephone_secondaire),
@@ -351,7 +459,7 @@ function FicheFournisseur() {
             ligne("Pays", fournisseurComplet.pays),
           ])}
 
-          {/* CONTACT */}
+          {/* 4. CONTACT */}
           {section("4. Personne à contacter", [
             ligne("Nom du contact", fournisseurComplet.contact_nom),
             ligne("Fonction", fournisseurComplet.contact_fonction),
@@ -359,7 +467,7 @@ function FicheFournisseur() {
             ligne("E-mail", fournisseurComplet.contact_email),
           ])}
 
-          {/* PAIEMENT */}
+          {/* 5. PAIEMENT */}
           {section("5. Conditions de paiement", [
             ligne("Mode de paiement préféré", fournisseurComplet.mode_paiement),
             ligne("Délai habituel", fournisseurComplet.delai_paiement),
@@ -367,7 +475,7 @@ function FicheFournisseur() {
             ligne("RIB", fournisseurComplet.rib),
           ])}
 
-          {/* NOTES */}
+          {/* 6. NOTES */}
           {section("6. Notes complémentaires", [
             ligne("Observations", fournisseurComplet.notes),
             ligne(
@@ -378,7 +486,7 @@ function FicheFournisseur() {
             ),
           ])}
 
-          {/* HISTORIQUE DES ACHATS */}
+          {/* 7. HISTORIQUE DES MODIFICATIONS */}
           <section
             style={{
               border: "1px solid #ddd",
@@ -387,7 +495,119 @@ function FicheFournisseur() {
               marginBottom: "20px",
             }}
           >
-            <h3>7. Historique des achats</h3>
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                flexWrap: "wrap",
+                gap: "10px",
+                marginBottom: "20px",
+              }}
+            >
+              <h3 style={{ margin: 0 }}>
+                7. Historique des modifications
+              </h3>
+
+              <button
+                onClick={chargerHistorique}
+                disabled={chargementHistorique}
+              >
+                {chargementHistorique ? "Actualisation..." : "Actualiser"}
+              </button>
+            </div>
+
+            {chargementHistorique ? (
+              <p style={{ color: "#777" }}>
+                Chargement de l'historique...
+              </p>
+            ) : erreurHistorique ? (
+              <div>
+                <p style={{ color: "#b83232" }}>
+                  {erreurHistorique}
+                </p>
+
+                <button onClick={chargerHistorique}>
+                  Réessayer
+                </button>
+              </div>
+            ) : historique.length === 0 ? (
+              <p style={{ color: "#777" }}>
+                Aucun événement enregistré pour ce fournisseur.
+              </p>
+            ) : (
+              <div
+                style={{
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: "12px",
+                }}
+              >
+                {historique.map((evenement) => {
+                  const couleur = couleurAction(evenement.action);
+
+                  return (
+                    <div
+                      key={evenement.id}
+                      style={{
+                        padding: "15px",
+                        border: "1px solid #eee",
+                        borderRadius: "8px",
+                        display: "flex",
+                        justifyContent: "space-between",
+                        alignItems: "center",
+                        flexWrap: "wrap",
+                        gap: "12px",
+                      }}
+                    >
+                      <div>
+                        <span
+                          style={{
+                            display: "inline-block",
+                            padding: "4px 10px",
+                            borderRadius: "15px",
+                            background: couleur.fond,
+                            color: couleur.texte,
+                            fontSize: "12px",
+                            fontWeight: "600",
+                            marginBottom: "8px",
+                          }}
+                        >
+                          {afficherAction(evenement.action)}
+                        </span>
+
+                        <div style={{ fontWeight: "500" }}>
+                          {evenement.description || "Aucune description"}
+                        </div>
+                      </div>
+
+                      <div
+                        style={{
+                          color: "#777",
+                          fontSize: "13px",
+                        }}
+                      >
+                        {afficherDate(evenement.date_action)}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+
+          {/* 8. HISTORIQUE DES ACHATS */}
+          <section
+            style={{
+              border: "1px solid #ddd",
+              borderRadius: "8px",
+              padding: "20px",
+              marginBottom: "20px",
+            }}
+          >
+            <h3 style={{ marginTop: 0 }}>
+              8. Historique des achats
+            </h3>
 
             <p>
               L'historique des achats sera connecté au module Achats

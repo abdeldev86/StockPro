@@ -9,6 +9,31 @@ app.use(express.json());
 
 const db = require("./db");
 
+
+
+// ==================================
+// HISTORIQUE DES FOURNISSEURS
+// ==================================
+
+function enregistrerHistoriqueFournisseur(
+  fournisseurId,
+  action,
+  description,
+  callback
+) {
+  const sql = `
+    INSERT INTO historique_fournisseurs
+    (fournisseur_id, utilisateur_id, action, description)
+    VALUES (?, NULL, ?, ?)
+  `;
+
+  db.query(
+    sql,
+    [fournisseurId, action, description],
+    callback
+  );
+}
+
 // ==================================
 // PRODUITS
 // ==================================
@@ -231,6 +256,39 @@ app.get("/fournisseurs/:id", (req, res) => {
   );
 });
 
+
+// Récupérer l'historique d'un fournisseur
+app.get("/fournisseurs/:id/historique", (req, res) => {
+  const id = Number(req.params.id);
+
+  if (!Number.isInteger(id) || id <= 0) {
+    return res.status(400).json({
+      message: "Identifiant fournisseur invalide",
+    });
+  }
+
+  const sql = `
+    SELECT *
+    FROM historique_fournisseurs
+    WHERE fournisseur_id = ?
+    ORDER BY date_action DESC, id DESC
+  `;
+
+  db.query(sql, [id], (erreur, resultats) => {
+    if (erreur) {
+      console.log("Erreur récupération historique :", erreur);
+
+      return res.status(500).json({
+        message: "Erreur lors de la récupération de l'historique",
+      });
+    }
+
+    res.json(resultats);
+  });
+});
+
+
+
 // Ajouter un fournisseur
 app.post("/fournisseurs", (req, res) => {
   const donnees = req.body;
@@ -335,10 +393,21 @@ app.post("/fournisseurs", (req, res) => {
   });
 }
 
+    enregistrerHistoriqueFournisseur(
+  resultat.insertId,
+  "CREATION",
+  "Fournisseur créé",
+  (erreurHistorique) => {
+    if (erreurHistorique) {
+      console.log("Erreur historique fournisseur :", erreurHistorique);
+    }
+
     res.status(201).json({
       message: "Fournisseur ajouté avec succès",
       id: resultat.insertId,
     });
+  }
+);
   });
 });
 
@@ -458,15 +527,26 @@ app.put("/fournisseurs/:id", (req, res) => {
   });
 }
 
-    if (resultat.affectedRows === 0) {
-      return res.status(404).json({
-        message: "Fournisseur introuvable",
-      });
+if (resultat.affectedRows === 0) {
+  return res.status(404).json({
+    message: "Fournisseur introuvable",
+  });
+}
+
+enregistrerHistoriqueFournisseur(
+  id,
+  "MODIFICATION",
+  "Informations du fournisseur modifiées",
+  (erreurHistorique) => {
+    if (erreurHistorique) {
+      console.log("Erreur historique fournisseur :", erreurHistorique);
     }
 
     res.json({
       message: "Fournisseur modifié avec succès",
     });
+  }
+);
   });
 });
 
@@ -508,11 +588,28 @@ app.patch("/fournisseurs/:id/statut", (req, res) => {
       });
     }
 
+const action = actif ? "REACTIVATION" : "DESACTIVATION";
+
+const description = actif
+  ? "Fournisseur réactivé"
+  : "Fournisseur désactivé";
+
+enregistrerHistoriqueFournisseur(
+  id,
+  action,
+  description,
+  (erreurHistorique) => {
+    if (erreurHistorique) {
+      console.log("Erreur historique fournisseur :", erreurHistorique);
+    }
+
     res.json({
       message: actif
         ? "Fournisseur réactivé avec succès"
         : "Fournisseur désactivé avec succès",
     });
+  }
+);
   });
 });
 
